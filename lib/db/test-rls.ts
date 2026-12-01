@@ -90,9 +90,10 @@ async function runRlsTests() {
           [globex.id, 'Malicious Injection', 'hack.pdf', 100, 'text/plain', 'hack.pdf', 'QUEUED']
         );
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       insertBlocked = true;
-      console.log(`   ✓ Spoofed INSERT rejected by RLS policy: ${err.message}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      console.log(`   ✓ Spoofed INSERT rejected by RLS policy: ${msg}`);
     }
     if (!insertBlocked) {
       throw new Error('CRITICAL RLS LEAK: Acme was able to insert a document with Globex tenant_id!');

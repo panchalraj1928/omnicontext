@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveTenant } from '@/lib/db/client';
 import { checkRateLimit } from '@/lib/redis/rate-limiter';
 import {
   checkSemanticCache,
@@ -10,10 +9,16 @@ import { getEmbedding } from '@/lib/ai/embeddings';
 import { retrieveRelevantCitations } from '@/lib/ai/retrieval';
 import { streamRAGResponse, ChatHistoryTurn } from '@/lib/ai/llm';
 import { AiProviderError, getAiConfig, redactSecrets } from '@/lib/ai/config';
+import { authorizeTenantRequest, getSessionFromRequest } from '@/lib/auth/session';
 
 export async function POST(req: NextRequest) {
   const startTime = Date.now();
   let resolvedTenantId: string | null = null;
+
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+  }
 
   try {
     const body = (await req.json()) as {
@@ -33,20 +38,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Query cannot be empty.' }, { status: 400 });
     }
     if (query.length > 4000) {
-      return NextResponse.json({ error: 'Query exceeds maximum length of 4,000 characters.' }, { status: 400 });
-    }
-
-    const cleanQuery = query.trim();
-
-    // 1. Resolve Tenant Context
-    const tenant = await resolveTenant(tenantParam);
-    if (!tenant) {
       return NextResponse.json(
-        { error: `Tenant '${tenantParam}' does not exist.` },
-        { status: 404 }
+        { error: 'Query exceeds maximum length of 4,000 characters.' },
+        { status: 400 }
       );
     }
+
+    // 1. Authenticate & Authorize Tenant Membership
+    const auth = await authorizeTenantRequest(req, tenantParam);
+    if (!auth.authorized) {
+      return auth.response;
+    }
+    const { tenant, role } = auth.context;
     resolvedTenantId = tenant.id;
+    const permissionScope = `tenant-${role}`;
+    const cleanQuery = query.trim();
 
     // 2. Atomic Sliding-Window Rate Limiting per Tenant
     const rateLimit = await checkRateLimit(tenant.id, tenant.rate_limit_rpm || 120, 60);
@@ -71,12 +77,16 @@ export async function POST(req: NextRequest) {
     const queryEmbedding = await getEmbedding(cleanQuery, 'RETRIEVAL_QUERY');
     const aiCfg = getAiConfig();
 
-    // 4. Redis Semantic Cache Check (isolated by tenant, KB version, model & scope)
-    // Skip semantic cache when multi-turn history is supplied or bypassCache is true
+    // 4. Redis Semantic Cache Check (isolated by tenant, KB version, model & permission scope)
     const hasHistory = Array.isArray(history) && history.length > 0;
     if (!bypassCache && !hasHistory && !filterDocumentId) {
       const cacheStart = Date.now();
-      const cacheResult = await checkSemanticCache(tenant.id, queryEmbedding);
+      const cacheResult = await checkSemanticCache(
+        tenant.id,
+        queryEmbedding,
+        undefined,
+        permissionScope
+      );
 
       if (cacheResult.hit && cacheResult.answer) {
         const cacheLatency = Date.now() - cacheStart;
@@ -98,6 +108,7 @@ export async function POST(req: NextRequest) {
               'X-RAG-Source': 'redis-cache',
               'X-RAG-Latency': String(cacheLatency),
               'X-RAG-Model': aiCfg.llmModel,
+              'X-RAG-Provider': aiCfg.provider,
               'X-RateLimit-Remaining': String(rateLimit.remaining),
             },
           }
@@ -136,7 +147,9 @@ export async function POST(req: NextRequest) {
             cleanQuery,
             queryEmbedding,
             fullAnswer,
-            citations
+            citations,
+            86400,
+            permissionScope
           );
         }
       })

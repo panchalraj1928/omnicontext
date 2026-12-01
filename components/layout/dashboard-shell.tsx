@@ -6,9 +6,15 @@ import { DashboardHeader } from './dashboard-header';
 
 export function DashboardShell({
   tenantId,
+  userEmail,
+  userName,
+  userRole,
   children,
 }: {
   tenantId: string;
+  userEmail?: string;
+  userName?: string;
+  userRole?: string;
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
@@ -17,6 +23,9 @@ export function DashboardShell({
     <div className="min-h-screen bg-[#090a0f] text-slate-100 flex">
       <DashboardSidebar
         tenantId={tenantId}
+        userEmail={userEmail}
+        userName={userName}
+        userRole={userRole}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
       />

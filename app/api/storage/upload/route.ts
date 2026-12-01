@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { uploadDocumentToStorage, resolveSafeStoragePath } from '@/lib/supabase/storage';
-import { resolveTenant } from '@/lib/db/client';
+import { authorizeTenantRequest, getSessionFromRequest } from '@/lib/auth/session';
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 
 export async function PUT(req: NextRequest) {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+  }
+
   try {
     const { searchParams } = new URL(req.url);
     const storagePath = searchParams.get('path');
@@ -13,7 +18,6 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'Missing path parameter.' }, { status: 400 });
     }
 
-    // Enforce tenant-scoped path prefix and block traversal
     try {
       resolveSafeStoragePath(storagePath);
     } catch (pathErr: unknown) {
@@ -23,12 +27,11 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    // Verify the tenant UUID referenced in the path actually exists
     const segments = storagePath.split('/');
     const tenantUuid = segments[1];
-    const tenant = await resolveTenant(tenantUuid);
-    if (!tenant) {
-      return NextResponse.json({ error: 'Unauthorized or unknown tenant path.' }, { status: 403 });
+    const auth = await authorizeTenantRequest(req, tenantUuid);
+    if (!auth.authorized) {
+      return auth.response;
     }
 
     const contentLength = Number(req.headers.get('content-length') || '0');

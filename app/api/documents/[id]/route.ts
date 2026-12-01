@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withTenantContext, resolveTenant, isValidUuid, Document } from '@/lib/db/client';
+import { withTenantContext, isValidUuid, Document } from '@/lib/db/client';
 import { deleteS3Object } from '@/lib/aws/s3';
 import { invalidateTenantSemanticCache } from '@/lib/redis/semantic-cache';
 import { reprocessStoredDocument } from '@/lib/ai/ingestion';
 import { DocumentParsingError } from '@/workers/parser';
 import { AiProviderError } from '@/lib/ai/config';
+import { authorizeTenantRequest, getSessionFromRequest } from '@/lib/auth/session';
 
 interface ChunkPreviewRow {
   id: string;
@@ -29,14 +30,12 @@ export async function GET(
     if (!isValidUuid(id)) {
       return NextResponse.json({ error: 'Invalid document ID format.' }, { status: 400 });
     }
-    if (!tenantParam) {
-      return NextResponse.json({ error: 'Missing tenantId query parameter.' }, { status: 400 });
-    }
 
-    const tenant = await resolveTenant(tenantParam);
-    if (!tenant) {
-      return NextResponse.json({ error: `Tenant '${tenantParam}' not found.` }, { status: 404 });
+    const auth = await authorizeTenantRequest(req, tenantParam);
+    if (!auth.authorized) {
+      return auth.response;
     }
+    const { tenant } = auth.context;
 
     const preview = await withTenantContext<{
       document: Document;
@@ -90,6 +89,11 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+  }
+
   try {
     const { id } = await params;
     const { searchParams } = new URL(req.url);
@@ -107,11 +111,13 @@ export async function POST(
     if (!isValidUuid(id)) {
       return NextResponse.json({ error: 'Invalid document ID format.' }, { status: 400 });
     }
-    if (!tenantParam) {
-      return NextResponse.json({ error: 'Missing tenantId parameter.' }, { status: 400 });
+
+    const auth = await authorizeTenantRequest(req, tenantParam);
+    if (!auth.authorized) {
+      return auth.response;
     }
 
-    const result = await reprocessStoredDocument(tenantParam, id);
+    const result = await reprocessStoredDocument(auth.context.tenant.id, id);
     return NextResponse.json({
       success: true,
       status: result.status,
@@ -155,20 +161,12 @@ export async function DELETE(
     if (!isValidUuid(id)) {
       return NextResponse.json({ error: 'Invalid document ID format.' }, { status: 400 });
     }
-    if (!tenantParam) {
-      return NextResponse.json(
-        { error: 'Missing tenantId query parameter.' },
-        { status: 400 }
-      );
-    }
 
-    const tenant = await resolveTenant(tenantParam);
-    if (!tenant) {
-      return NextResponse.json(
-        { error: `Tenant '${tenantParam}' not found.` },
-        { status: 404 }
-      );
+    const auth = await authorizeTenantRequest(req, tenantParam);
+    if (!auth.authorized) {
+      return auth.response;
     }
+    const { tenant } = auth.context;
 
     const deletedDoc = await withTenantContext<Document | null>(tenant.id, async (client) => {
       const fetchRes = await client.query<Document>(

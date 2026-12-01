@@ -23,8 +23,8 @@ async function deploySchema() {
     // Verify tenants table
     const res = await client.query('SELECT count(*) FROM tenants');
     console.log(`Current tenants in database: ${res.rows[0].count}`);
-  } catch (err: any) {
-    console.error('❌ Schema deployment failed:', err.message);
+  } catch (err: unknown) {
+    console.error('❌ Schema deployment failed:', err instanceof Error ? err.message : err);
   } finally {
     client.release();
     await pool.end();

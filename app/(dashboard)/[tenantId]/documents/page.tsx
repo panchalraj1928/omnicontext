@@ -13,7 +13,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { DocumentTable } from '@/components/documents/document-table';
-import { withTenantContext, resolveTenant, Document } from '@/lib/db/client';
+import { withTenantContext, Document } from '@/lib/db/client';
+import { requireServerTenantAccess } from '@/lib/auth/server-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,17 +24,18 @@ export default async function DocumentsPage({
   params: Promise<{ tenantId: string }>;
 }) {
   const { tenantId } = await params;
-  const tenant = await resolveTenant(tenantId);
-
-  let initialDocuments: Document[] = [];
-  if (tenant) {
-    initialDocuments = await withTenantContext<Document[]>(tenant.id, async (client) => {
-      const res = await client.query<Document>(
-        'SELECT * FROM documents ORDER BY created_at DESC'
-      );
-      return res.rows;
-    });
+  const auth = await requireServerTenantAccess(tenantId);
+  if (!auth.allowed || !auth.tenant) {
+    return null;
   }
+  const tenant = auth.tenant;
+
+  const initialDocuments = await withTenantContext<Document[]>(tenant.id, async (client) => {
+    const res = await client.query<Document>(
+      'SELECT * FROM documents ORDER BY created_at DESC'
+    );
+    return res.rows;
+  });
 
   const totalDocs = initialDocuments.length;
   const readyDocs = initialDocuments.filter(
@@ -74,7 +76,6 @@ export default async function DocumentsPage({
         </Link>
       </div>
 
-      {/* Real Metric Cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <Card className="p-4 bg-zinc-900/60">
           <div className="flex items-center justify-between">

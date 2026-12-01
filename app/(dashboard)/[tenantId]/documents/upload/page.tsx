@@ -10,6 +10,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { UploadClient } from '@/components/documents/upload-client';
+import { requireServerTenantAccess } from '@/lib/auth/server-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,10 @@ export default async function DocumentUploadPage({
   params: Promise<{ tenantId: string }>;
 }) {
   const { tenantId } = await params;
+  const auth = await requireServerTenantAccess(tenantId);
+  if (!auth.allowed || !auth.tenant) {
+    return null;
+  }
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">

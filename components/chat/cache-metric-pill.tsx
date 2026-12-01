@@ -1,12 +1,12 @@
 import * as React from 'react';
-import { Zap, Database, Clock, Sparkles } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Zap, Database } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export interface CacheMetricPillProps {
   source: 'redis-cache' | 'pgvector' | 'fallback';
   latencyMs: number;
   similarity?: number;
+  model?: string;
   className?: string;
 }
 
@@ -14,6 +14,7 @@ export function CacheMetricPill({
   source,
   latencyMs,
   similarity,
+  model,
   className,
 }: CacheMetricPillProps) {
   if (source === 'redis-cache') {
@@ -40,8 +41,6 @@ export function CacheMetricPill({
             <span className="text-emerald-400/80">Cosine: {similarity.toFixed(2)}</span>
           </>
         )}
-        <span className="text-zinc-500">•</span>
-        <span className="text-emerald-300/80 text-[10px]">$0.00</span>
       </div>
     );
   }
@@ -54,11 +53,15 @@ export function CacheMetricPill({
       )}
     >
       <Database className="h-3 w-3 text-violet-400" />
-      <span className="font-semibold">pgvector RAG Retrieval</span>
+      <span className="font-semibold">pgvector Hybrid RAG</span>
       <span className="text-zinc-500">•</span>
       <span className="text-violet-300 font-bold">{latencyMs}ms</span>
-      <span className="text-zinc-500">•</span>
-      <span className="text-violet-400/80 text-[10px]">Cold LLM</span>
+      {model && (
+        <>
+          <span className="text-zinc-500">•</span>
+          <span className="text-violet-300/80 text-[10px]">{model}</span>
+        </>
+      )}
     </div>
   );
 }

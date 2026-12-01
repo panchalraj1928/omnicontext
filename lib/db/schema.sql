@@ -96,22 +96,53 @@ USING hnsw (embedding vector_cosine_ops)
 WITH (m = 16, ef_construction = 64);
 
 -- ----------------------------------------------------------------------------
--- 4. Row Level Security (RLS) Configuration
+-- 4. Application Users & Tenant Memberships (Authentication & Authorization)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS app_users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email VARCHAR(255) UNIQUE NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS tenant_memberships (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    role VARCHAR(50) NOT NULL DEFAULT 'member', -- 'admin' | 'member'
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (user_id, tenant_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_app_users_email ON app_users(email);
+CREATE INDEX IF NOT EXISTS idx_tenant_memberships_user ON tenant_memberships(user_id);
+CREATE INDEX IF NOT EXISTS idx_tenant_memberships_tenant ON tenant_memberships(tenant_id);
+
+-- ----------------------------------------------------------------------------
+-- 5. Row Level Security (RLS) Configuration
 -- ----------------------------------------------------------------------------
 -- Enforce RLS on all tenant-isolated tables
 ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE document_chunks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_memberships ENABLE ROW LEVEL SECURITY;
 
 -- FORCE RLS guarantees that even superusers / table owners must adhere to RLS policies
 ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
 ALTER TABLE documents FORCE ROW LEVEL SECURITY;
 ALTER TABLE document_chunks FORCE ROW LEVEL SECURITY;
+ALTER TABLE app_users FORCE ROW LEVEL SECURITY;
+ALTER TABLE tenant_memberships FORCE ROW LEVEL SECURITY;
 
 -- Drop existing policies if re-running
 DROP POLICY IF EXISTS tenant_isolation_policy ON tenants;
 DROP POLICY IF EXISTS document_tenant_isolation_policy ON documents;
 DROP POLICY IF EXISTS document_chunks_tenant_isolation_policy ON document_chunks;
+DROP POLICY IF EXISTS app_users_admin_policy ON app_users;
+DROP POLICY IF EXISTS tenant_membership_isolation_policy ON tenant_memberships;
 
 -- Helper function to resolve tenant ID from session setting (supports UUID or slug)
 CREATE OR REPLACE FUNCTION get_current_tenant_id()
@@ -166,6 +197,24 @@ CREATE POLICY document_tenant_isolation_policy ON documents
 -- Policy for Document Chunks table:
 -- Vector searches and chunks operations are strictly isolated by tenant_id
 CREATE POLICY document_chunks_tenant_isolation_policy ON document_chunks
+    FOR ALL
+    USING (
+        COALESCE(current_setting('app.bypass_rls', true), 'off') = 'on'
+        OR tenant_id = get_current_tenant_id()
+    )
+    WITH CHECK (
+        COALESCE(current_setting('app.bypass_rls', true), 'off') = 'on'
+        OR tenant_id = get_current_tenant_id()
+    );
+
+-- Policy for app_users: only accessible during explicit authentication/admin context
+CREATE POLICY app_users_admin_policy ON app_users
+    FOR ALL
+    USING (COALESCE(current_setting('app.bypass_rls', true), 'off') = 'on')
+    WITH CHECK (COALESCE(current_setting('app.bypass_rls', true), 'off') = 'on');
+
+-- Policy for tenant_memberships: isolated by tenant_id or auth admin context
+CREATE POLICY tenant_membership_isolation_policy ON tenant_memberships
     FOR ALL
     USING (
         COALESCE(current_setting('app.bypass_rls', true), 'off') = 'on'

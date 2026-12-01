@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { ChatInterface } from '@/components/chat/chat-interface';
-import { getTenantById, getTenantBySlug } from '@/lib/db/client';
+import { getAiConfig } from '@/lib/ai/config';
+import { requireServerTenantAccess } from '@/lib/auth/server-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,13 +11,21 @@ export default async function ChatPage({
   params: Promise<{ tenantId: string }>;
 }) {
   const { tenantId } = await params;
-  const tenant = (await getTenantById(tenantId)) || (await getTenantBySlug(tenantId));
+  const auth = await requireServerTenantAccess(tenantId);
+  if (!auth.allowed || !auth.tenant) {
+    return null;
+  }
 
-  const tenantName = tenant ? tenant.name : tenantId;
+  const aiConfig = getAiConfig();
 
   return (
     <div className="max-w-5xl mx-auto space-y-4">
-      <ChatInterface tenantId={tenantId} tenantName={tenantName} />
+      <ChatInterface
+        tenantId={tenantId}
+        tenantName={auth.tenant.name}
+        aiProvider={aiConfig.provider}
+        llmModel={aiConfig.llmModel}
+      />
     </div>
   );
 }

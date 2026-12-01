@@ -45,6 +45,8 @@ export function DocumentTable({
   onRefreshNeeded,
 }: DocumentTableProps) {
   const [documents, setDocuments] = React.useState<Document[]>(initialDocuments);
+  const [prevInitialDocuments, setPrevInitialDocuments] =
+    React.useState<Document[]>(initialDocuments);
   const [searchTerm, setSearchTerm] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<string>('ALL');
   const [isLoading, setIsLoading] = React.useState(false);
@@ -56,6 +58,11 @@ export function DocumentTable({
   const [previewDoc, setPreviewDoc] = React.useState<Document | null>(null);
   const [previewChunks, setPreviewChunks] = React.useState<PreviewChunk[]>([]);
   const [isPreviewLoading, setIsPreviewLoading] = React.useState(false);
+
+  if (initialDocuments !== prevInitialDocuments) {
+    setPrevInitialDocuments(initialDocuments);
+    setDocuments(initialDocuments);
+  }
 
   const fetchDocs = React.useCallback(async () => {
     setIsLoading(true);
@@ -75,10 +82,6 @@ export function DocumentTable({
       setIsLoading(false);
     }
   }, [tenantId]);
-
-  React.useEffect(() => {
-    setDocuments(initialDocuments);
-  }, [initialDocuments]);
 
   async function handlePreview(doc: Document) {
     setPreviewDoc(doc);
@@ -218,11 +221,10 @@ export function DocumentTable({
               <button
                 key={status}
                 onClick={() => setStatusFilter(status)}
-                className={`px-2.5 py-1 rounded-md transition-colors ${
-                  statusFilter === status
-                    ? 'bg-blue-600 text-white font-medium'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
+                className={`px-2.5 py-1 rounded-md transition-colors ${statusFilter === status
+                  ? 'bg-blue-600 text-white font-medium'
+                  : 'text-zinc-400 hover:text-white'
+                  }`}
               >
                 {status === 'ALL' ? 'All' : status}
               </button>

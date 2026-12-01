@@ -16,20 +16,17 @@ export interface PresignedUrlResult {
 }
 
 /**
- * Generates an authenticated signed upload URL via Supabase Storage.
- * Retains function interface for complete backwards compatibility.
+ * Generates an authenticated signed upload URL via storage adapter.
  */
 export async function generatePresignedUploadUrl(
   tenantId: string,
-  fileName: string,
-  mimeType: string,
-  fileSize: number
+  fileName: string
 ): Promise<PresignedUrlResult> {
   const documentId = crypto.randomUUID();
-  const sanitizedFileName = fileName.replace(/[^a-zA-Z0-9.-]/g, '_');
+  const sanitizedFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
   const s3Key = `tenants/${tenantId}/${documentId}/${sanitizedFileName}`;
 
-  const { signedUrl } = await createSignedUploadUrl(s3Key, 900);
+  const { signedUrl } = await createSignedUploadUrl(s3Key);
 
   return {
     uploadUrl: signedUrl,
@@ -39,17 +36,10 @@ export async function generatePresignedUploadUrl(
   };
 }
 
-/**
- * Retrieve document binary buffer from Supabase Storage.
- */
 export async function getObjectBuffer(s3Key: string): Promise<Buffer> {
   return downloadDocumentFromStorage(s3Key);
 }
 
-/**
- * Delete a document from Supabase Storage.
- */
 export async function deleteS3Object(s3Key: string): Promise<void> {
   return deleteDocumentFromStorage(s3Key);
 }
-

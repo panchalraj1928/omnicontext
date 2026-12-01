@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDbHealth } from '@/lib/db/client';
-import { redis } from '@/lib/redis/client';
+import { getRedisHealth } from '@/lib/redis/client';
 import { getStorageHealth } from '@/lib/supabase/storage';
 import { checkEmbeddingProviderHealth } from '@/lib/ai/embeddings';
 import { checkLlmProviderHealth } from '@/lib/ai/llm';
@@ -12,23 +12,18 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const deep = searchParams.get('deep') === '1' || searchParams.get('deep') === 'true';
 
-  const redisStart = Date.now();
-  let redisHealth: { status: 'healthy' | 'unhealthy'; latencyMs: number; error?: string };
-  try {
-    const pong = await redis.ping();
-    redisHealth = {
-      status: pong === 'PONG' ? 'healthy' : 'unhealthy',
-      latencyMs: Date.now() - redisStart,
-    };
-  } catch (err: unknown) {
-    redisHealth = {
-      status: 'unhealthy',
-      latencyMs: Date.now() - redisStart,
-      error: err instanceof Error ? err.message : 'Redis unavailable',
-    };
-  }
+  const [dbHealth, redisHealthRaw, storageHealth] = await Promise.all([
+    getDbHealth(),
+    getRedisHealth(),
+    getStorageHealth(),
+  ]);
 
-  const [dbHealth, storageHealth] = await Promise.all([getDbHealth(), getStorageHealth()]);
+  const redisHealth = {
+    status: redisHealthRaw.healthy ? ('healthy' as const) : ('unhealthy' as const),
+    latencyMs: redisHealthRaw.latencyMs,
+    ...(redisHealthRaw.error ? { error: redisHealthRaw.error } : {}),
+  };
+
   const aiConfig = getAiConfig();
   const keyConfigured = hasConfiguredAiKey();
 

@@ -15,7 +15,13 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
-export function ArchitectureSimulator() {
+export function ArchitectureSimulator({
+  aiProvider = 'gemini',
+  llmModel = 'gemini-3-flash-preview',
+}: {
+  aiProvider?: string;
+  llmModel?: string;
+}) {
   const [activeMode, setActiveMode] = React.useState<'cached' | 'uncached'>('cached');
   const [isRunning, setIsRunning] = React.useState(false);
   const [activeStep, setActiveStep] = React.useState<number>(0);
@@ -254,7 +260,7 @@ export function ArchitectureSimulator() {
           <p className="text-xs text-zinc-400 mt-1">
             {activeMode === 'cached'
               ? 'Direct Redis in-memory answer payload.'
-              : 'OpenAI GPT-4o-mini chunk synthesis.'}
+              : `${aiProvider.toUpperCase()} (${llmModel}) chunk synthesis.`}
           </p>
           <div className="mt-3 flex items-center justify-between text-[11px] font-mono">
             {activeMode === 'cached' ? (

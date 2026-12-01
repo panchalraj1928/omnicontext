@@ -13,6 +13,7 @@ import { chunkSections } from './chunker';
 import { embedAndStoreChunks } from './embedder';
 import { getObjectBuffer } from '../lib/aws/s3';
 import { redactSecrets } from '../lib/ai/config';
+import { invalidateTenantSemanticCache } from '../lib/redis/semantic-cache';
 
 const QUEUE_URL =
   process.env.AWS_SQS_QUEUE_URL ||
@@ -93,11 +94,12 @@ async function processMessage(body: WorkerJobPayload): Promise<void> {
     const stats = await embedAndStoreChunks(client, tenantId, documentId, chunks);
 
     await client.query('COMMIT');
+    await invalidateTenantSemanticCache(tenantId).catch(() => 0);
     console.log(
       `[Worker] Successfully indexed Doc ${documentId}: ${stats.totalChunks} chunks, ${stats.totalTokens} tokens.`
     );
   } catch (err: unknown) {
-    await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch(() => { });
     const safeMsg = err instanceof Error ? redactSecrets(err.message) : 'Worker parsing error';
     console.error(`[Worker Error] Ingestion failed for Doc ${documentId}: ${safeMsg}`);
 

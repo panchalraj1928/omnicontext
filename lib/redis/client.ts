@@ -1,7 +1,6 @@
 import Redis from 'ioredis';
 
 declare global {
-  // eslint-disable-next-line no-var
   var __redisClient: Redis | undefined;
 }
 
@@ -13,17 +12,12 @@ export function createRedisClient(): Redis {
     connectTimeout: 5000,
     lazyConnect: true,
     retryStrategy(times) {
-      // Exponential backoff
       return Math.min(times * 100, 3000);
     },
   });
 
   client.on('error', (err) => {
     console.warn(`[Redis Connection Warning]: ${err.message}`);
-  });
-
-  client.on('connect', () => {
-    // Connected to Redis
   });
 
   return client;
@@ -33,4 +27,25 @@ export const redis: Redis = global.__redisClient || createRedisClient();
 
 if (process.env.NODE_ENV !== 'production') {
   global.__redisClient = redis;
+}
+
+export async function getRedisHealth(): Promise<{
+  healthy: boolean;
+  latencyMs: number;
+  error?: string;
+}> {
+  const start = Date.now();
+  try {
+    const pong = await redis.ping();
+    return {
+      healthy: pong === 'PONG',
+      latencyMs: Date.now() - start,
+    };
+  } catch (err: unknown) {
+    return {
+      healthy: false,
+      latencyMs: Date.now() - start,
+      error: err instanceof Error ? err.message : 'Disconnected',
+    };
+  }
 }

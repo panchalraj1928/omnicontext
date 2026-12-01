@@ -8,41 +8,18 @@ import {
   UploadCloud,
   MessageSquareCode,
   CheckCircle,
-  Building2,
   Lock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { ArchitectureSimulator } from '@/components/architecture-simulator';
+import { getAiConfig } from '@/lib/ai/config';
+
+export const dynamic = 'force-dynamic';
 
 export default function LandingPage() {
-  const enterpriseTenants = [
-    {
-      slug: 'acme-corp',
-      name: 'Acme Global Logistics',
-      plan: 'Enterprise',
-      industry: 'Supply Chain & Freight',
-      rpm: 240,
-      color: 'from-blue-600 to-cyan-500',
-    },
-    {
-      slug: 'globex',
-      name: 'Globex Healthcare Systems',
-      plan: 'Enterprise',
-      industry: 'Clinical Records & HIPAA',
-      rpm: 180,
-      color: 'from-emerald-600 to-teal-500',
-    },
-    {
-      slug: 'soylent-corp',
-      name: 'Soylent Financial Advisory',
-      plan: 'Pro',
-      industry: 'Wealth & Asset Management',
-      rpm: 120,
-      color: 'from-violet-600 to-purple-500',
-    },
-  ];
+  const aiConfig = getAiConfig();
 
   const architecturalPillars = [
     {
@@ -51,7 +28,7 @@ export default function LandingPage() {
       latency: 'Warm Hit',
       badge: 'KB-Versioned Cache',
       description:
-        'Intercepts semantically similar queries scoped by tenant, knowledge-base version, and active model so warm responses return in milliseconds without redundant LLM calls.',
+        'Intercepts semantically similar queries scoped by tenant, permission role, knowledge-base version, and active model so warm responses return in milliseconds without redundant LLM calls.',
     },
     {
       icon: Lock,
@@ -100,7 +77,7 @@ export default function LandingPage() {
               Next.js 16
             </Badge>
             <Badge variant="neon" className="text-xs">
-              Redis Semantic Cache
+              {aiConfig.provider.toUpperCase()} • {aiConfig.llmModel}
             </Badge>
             <Badge variant="success" className="text-xs">
               PostgreSQL RLS
@@ -111,17 +88,13 @@ export default function LandingPage() {
           </div>
 
           <div className="flex items-center gap-3">
-            <Link href="/acme-corp/chat">
-              <Button size="sm" variant="glass" className="text-xs">
-                Launch Workspace
-              </Button>
-            </Link>
-            <Link href="/acme-corp/documents">
+            <Link href="/login">
               <Button
                 size="sm"
                 className="text-xs bg-blue-600 hover:bg-blue-500 gap-1.5 shadow-md shadow-blue-500/25"
               >
-                Live Demo
+                <Lock className="h-3.5 w-3.5" />
+                Sign In to Workspace
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </Link>
@@ -135,7 +108,7 @@ export default function LandingPage() {
         <div className="max-w-5xl mx-auto text-center space-y-6 relative z-10">
           <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full border border-white/10 bg-zinc-900/80 backdrop-blur-md shadow-inner text-xs text-zinc-300">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Production-Grade Architecture for Enterprise RAG</span>
+            <span>Authenticated Multi-Tenant Enterprise RAG</span>
             <span className="text-zinc-500">•</span>
             <span className="text-blue-400 font-mono">100% Tenant Isolation</span>
           </div>
@@ -155,27 +128,23 @@ export default function LandingPage() {
           </p>
 
           <div className="pt-4 flex flex-wrap items-center justify-center gap-4">
-            <Link href="/acme-corp/chat">
+            <Link href="/login">
               <Button
                 size="lg"
                 className="h-12 px-7 text-sm bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-xl shadow-blue-500/25 border border-blue-400/30 gap-2"
               >
                 <MessageSquareCode className="h-4 w-4" />
-                Try Live RAG Chat (Acme Corp)
-              </Button>
-            </Link>
-
-            <Link href="/acme-corp/documents">
-              <Button size="lg" variant="secondary" className="h-12 px-7 text-sm gap-2">
-                <UploadCloud className="h-4 w-4 text-zinc-400" />
-                Ingestion Dashboard
+                Sign In to Access RAG Workspace
               </Button>
             </Link>
           </div>
         </div>
 
         <div className="max-w-6xl mx-auto mt-16">
-          <ArchitectureSimulator />
+          <ArchitectureSimulator
+            aiProvider={aiConfig.provider}
+            llmModel={aiConfig.llmModel}
+          />
         </div>
       </section>
 
@@ -186,65 +155,38 @@ export default function LandingPage() {
               variant="outline"
               className="text-xs font-mono uppercase tracking-wider text-blue-400 border-blue-500/30"
             >
-              Database Row Level Security (RLS)
+              Authentication &amp; Row Level Security
             </Badge>
             <h2 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
-              Isolated Tenant Environments
+              Zero Public Tenant Data Exposure
             </h2>
             <p className="text-sm text-zinc-400 max-w-xl mx-auto">
-              Each tenant session operates inside its own database security boundary. Switch workspaces with 1 click.
+              All tenant workspaces, document lists, previews, uploads, and RAG endpoints require signed session authentication and PostgreSQL membership authorization.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {enterpriseTenants.map((t) => (
-              <Card key={t.slug} className="group hover:border-white/20 transition-all duration-300">
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <div
-                      className={`h-10 w-10 rounded-xl bg-gradient-to-br ${t.color} flex items-center justify-center text-white shadow-md`}
-                    >
-                      <Building2 className="h-5 w-5" />
-                    </div>
-                    <Badge variant={t.plan === 'Enterprise' ? 'neon' : 'secondary'} className="text-[10px]">
-                      {t.plan}
-                    </Badge>
-                  </div>
-                  <CardTitle className="mt-4 text-base">{t.name}</CardTitle>
-                  <CardDescription>{t.industry}</CardDescription>
-                </CardHeader>
-
-                <CardContent className="space-y-4">
-                  <div className="space-y-2 text-xs font-mono">
-                    <div className="flex justify-between text-zinc-400">
-                      <span>Rate Limit</span>
-                      <span className="text-white">{t.rpm} RPM (Sliding Window)</span>
-                    </div>
-                    <div className="flex justify-between text-zinc-400">
-                      <span>Security Boundary</span>
-                      <span className="text-emerald-400 flex items-center gap-1">
-                        <CheckCircle className="h-3 w-3" /> RLS Isolated
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-zinc-400">
-                      <span>Route Identifier</span>
-                      <span className="text-blue-400">/{t.slug}</span>
-                    </div>
-                  </div>
-
-                  <div className="pt-2 flex items-center gap-2">
-                    <Link href={`/${t.slug}/chat`} className="flex-1">
-                      <Button size="sm" variant="outline" className="w-full text-xs">
-                        Open Chat
-                      </Button>
-                    </Link>
-                    <Link href={`/${t.slug}`} className="flex-1">
-                      <Button size="sm" className="w-full text-xs bg-zinc-800 hover:bg-zinc-700">
-                        Dashboard
-                      </Button>
-                    </Link>
-                  </div>
-                </CardContent>
+            {[
+              {
+                title: 'Signed Session Auth',
+                detail: 'HMAC-SHA256 HTTP-only session cookies with scrypt password hashing.',
+              },
+              {
+                title: 'Membership Authorization',
+                detail: 'Every API call and SSR route verifies tenant membership before touching data.',
+              },
+              {
+                title: 'PostgreSQL FORCE RLS',
+                detail: 'Database-level app_user role enforces tenant boundaries inside transactions.',
+              },
+            ].map((item) => (
+              <Card key={item.title} className="p-6 space-y-2">
+                <div className="flex items-center gap-2 text-emerald-400 text-xs font-mono">
+                  <CheckCircle className="h-4 w-4" />
+                  <span>Enforced</span>
+                </div>
+                <h3 className="text-base font-semibold text-white">{item.title}</h3>
+                <p className="text-xs text-zinc-400 leading-relaxed">{item.detail}</p>
               </Card>
             ))}
           </div>

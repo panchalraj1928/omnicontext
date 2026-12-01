@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   Files,
@@ -17,21 +17,35 @@ import {
   ChevronRight,
   Zap,
   X,
+  LogOut,
 } from 'lucide-react';
 import { TenantSwitcher } from './tenant-switcher';
 import { cn } from '@/lib/utils';
 
 export function DashboardSidebar({
   tenantId,
+  userEmail,
+  userName,
+  userRole,
   mobileOpen = false,
   onCloseMobile,
 }: {
   tenantId: string;
+  userEmail?: string;
+  userName?: string;
+  userRole?: string;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [isCollapsed, setIsCollapsed] = React.useState(false);
+
+  async function handleLogout() {
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    router.push('/login');
+    router.refresh();
+  }
 
   const navItems = [
     {
@@ -210,20 +224,30 @@ export function DashboardSidebar({
         </div>
       )}
 
-      <div className="p-3 border-t border-white/[0.08] flex items-center justify-between">
+      <div className="p-3 border-t border-white/[0.08] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="h-8 w-8 rounded-full bg-zinc-800 border border-white/10 flex items-center justify-center text-xs font-semibold text-zinc-200 shrink-0">
-            {tenantId.slice(0, 2).toUpperCase()}
+            {(userName || tenantId).slice(0, 2).toUpperCase()}
           </div>
           {!isCollapsed && (
             <div className="min-w-0">
-              <p className="text-xs font-medium text-white truncate">Tenant Workspace</p>
+              <p className="text-xs font-medium text-white truncate">
+                {userName || 'Authenticated User'}
+              </p>
               <p className="text-[10px] text-zinc-400 truncate font-mono">
-                tenant: {tenantId}
+                {userEmail || tenantId}
+                {userRole ? ` • ${userRole}` : ''}
               </p>
             </div>
           )}
         </div>
+        <button
+          onClick={handleLogout}
+          className="p-1.5 rounded-lg text-zinc-400 hover:text-red-300 hover:bg-red-500/10 transition-colors shrink-0"
+          title="Sign out"
+        >
+          <LogOut className="h-4 w-4" />
+        </button>
       </div>
     </aside>
   );

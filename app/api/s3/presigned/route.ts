@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { resolveTenant } from '@/lib/db/client';
 import { createSignedUploadUrl, SUPABASE_STORAGE_BUCKET } from '@/lib/supabase/storage';
+import { authorizeTenantRequest, getSessionFromRequest } from '@/lib/auth/session';
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
 const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.txt', '.md', '.markdown', '.csv'];
 
 export async function POST(req: NextRequest) {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+  }
+
   try {
     const body = (await req.json()) as {
       tenantId?: string;
@@ -23,19 +28,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const auth = await authorizeTenantRequest(req, tenantId);
+    if (!auth.authorized) {
+      return auth.response;
+    }
+    const { tenant } = auth.context;
+
     const lowerName = fileName.toLowerCase();
     if (!ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext))) {
       return NextResponse.json(
         { error: `Unsupported file extension. Allowed: ${ALLOWED_EXTENSIONS.join(', ')}` },
         { status: 415 }
-      );
-    }
-
-    const tenant = await resolveTenant(tenantId);
-    if (!tenant) {
-      return NextResponse.json(
-        { error: `Tenant '${tenantId}' does not exist.` },
-        { status: 404 }
       );
     }
 
@@ -52,7 +55,7 @@ export async function POST(req: NextRequest) {
     const sanitizedFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
     const storagePath = `tenants/${tenant.id}/${documentId}/${sanitizedFileName}`;
 
-    const { signedUrl, token } = await createSignedUploadUrl(storagePath, 900);
+    const { signedUrl, token } = await createSignedUploadUrl(storagePath);
 
     return NextResponse.json({
       success: true,

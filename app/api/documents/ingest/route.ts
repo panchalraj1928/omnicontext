@@ -2,10 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { processAndIngestDocument } from '@/lib/ai/ingestion';
 import { DocumentParsingError } from '@/workers/parser';
 import { AiProviderError } from '@/lib/ai/config';
+import { authorizeTenantRequest, getSessionFromRequest } from '@/lib/auth/session';
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
 export async function POST(req: NextRequest) {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+  }
+
   try {
     const contentType = req.headers.get('content-type') || '';
 
@@ -24,6 +30,11 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      const auth = await authorizeTenantRequest(req, tenantId);
+      if (!auth.authorized) {
+        return auth.response;
+      }
+
       if (file.size === 0) {
         return NextResponse.json({ error: 'Uploaded file is empty (0 bytes).' }, { status: 400 });
       }
@@ -34,7 +45,7 @@ export async function POST(req: NextRequest) {
       const fileBuffer = Buffer.from(await file.arrayBuffer());
 
       const result = await processAndIngestDocument({
-        tenantId,
+        tenantId: auth.context.tenant.id,
         documentId: documentId || undefined,
         title: title || file.name.replace(/\.[^/.]+$/, ''),
         fileName: file.name,
@@ -98,8 +109,13 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      const auth = await authorizeTenantRequest(req, tenantId);
+      if (!auth.authorized) {
+        return auth.response;
+      }
+
       const result = await processAndIngestDocument({
-        tenantId,
+        tenantId: auth.context.tenant.id,
         documentId,
         title,
         fileName: fileName || 'uploaded-document.txt',

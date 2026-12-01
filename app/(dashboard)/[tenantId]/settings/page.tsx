@@ -8,8 +8,8 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
-import { resolveTenant } from '@/lib/db/client';
 import { getAiConfig, hasConfiguredAiKey } from '@/lib/ai/config';
+import { requireServerTenantAccess } from '@/lib/auth/server-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +19,11 @@ export default async function SettingsPage({
   params: Promise<{ tenantId: string }>;
 }) {
   const { tenantId } = await params;
-  const tenant = await resolveTenant(tenantId);
+  const auth = await requireServerTenantAccess(tenantId);
+  if (!auth.allowed || !auth.tenant) {
+    return null;
+  }
+  const tenant = auth.tenant;
   const aiConfig = getAiConfig();
   const keyConfigured = hasConfiguredAiKey();
   const cacheThreshold = process.env.SEMANTIC_CACHE_SIMILARITY_THRESHOLD || '0.92';

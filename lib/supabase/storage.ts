@@ -60,8 +60,7 @@ export async function ensureStorageBucket(bucketName = SUPABASE_STORAGE_BUCKET):
 }
 
 export async function createSignedUploadUrl(
-  filePath: string,
-  _expiresIn = 900
+  filePath: string
 ): Promise<{ signedUrl: string; token: string; path: string }> {
   resolveSafeStoragePath(filePath);
 

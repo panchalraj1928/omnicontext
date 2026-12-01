@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withTenantContext, resolveTenant, isValidUuid, Document } from '@/lib/db/client';
+import { withTenantContext, isValidUuid, Document } from '@/lib/db/client';
 import { processAndIngestDocument } from '@/lib/ai/ingestion';
 import { DocumentParsingError } from '@/workers/parser';
 import { AiProviderError } from '@/lib/ai/config';
+import { authorizeTenantRequest, getSessionFromRequest } from '@/lib/auth/session';
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
@@ -11,20 +12,11 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const tenantParam = searchParams.get('tenantId');
 
-    if (!tenantParam) {
-      return NextResponse.json(
-        { error: 'Missing tenantId query parameter.' },
-        { status: 400 }
-      );
+    const auth = await authorizeTenantRequest(req, tenantParam);
+    if (!auth.authorized) {
+      return auth.response;
     }
-
-    const tenant = await resolveTenant(tenantParam);
-    if (!tenant) {
-      return NextResponse.json(
-        { error: `Tenant '${tenantParam}' not found.` },
-        { status: 404 }
-      );
-    }
+    const { tenant } = auth.context;
 
     const documents = await withTenantContext<Document[]>(tenant.id, async (client) => {
       const res = await client.query<Document>(
@@ -54,6 +46,11 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+  }
+
   try {
     const contentType = req.headers.get('content-type') || '';
     let tenantParam: string | null = null;
@@ -123,16 +120,14 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const auth = await authorizeTenantRequest(req, tenantParam);
+    if (!auth.authorized) {
+      return auth.response;
+    }
+    const { tenant } = auth.context;
+
     if (documentId && !isValidUuid(documentId)) {
       return NextResponse.json({ error: 'Invalid documentId UUID format.' }, { status: 400 });
-    }
-
-    const tenant = await resolveTenant(tenantParam);
-    if (!tenant) {
-      return NextResponse.json(
-        { error: `Tenant '${tenantParam}' not found.` },
-        { status: 404 }
-      );
     }
 
     const effectiveFileName = fileName || 'document.txt';

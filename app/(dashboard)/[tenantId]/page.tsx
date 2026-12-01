@@ -20,16 +20,12 @@ import { Card } from '@/components/ui/card';
 import { MetricCard } from '@/components/analytics/metric-card';
 import { LatencyChart } from '@/components/analytics/latency-chart';
 import { ProcessingBadge } from '@/components/documents/processing-badge';
-import {
-  withTenantContext,
-  resolveTenant,
-  getDbHealth,
-  Document,
-} from '@/lib/db/client';
-import { redis } from '@/lib/redis/client';
+import { withTenantContext, getDbHealth, Document } from '@/lib/db/client';
+import { getRedisHealth } from '@/lib/redis/client';
 import { getTenantTelemetry } from '@/lib/redis/telemetry';
 import { getStorageHealth } from '@/lib/supabase/storage';
 import { getAiConfig, hasConfiguredAiKey } from '@/lib/ai/config';
+import { requireServerTenantAccess } from '@/lib/auth/server-guard';
 import { formatBytes, formatDate } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -50,10 +46,13 @@ export default async function TenantOverviewPage({
   params: Promise<{ tenantId: string }>;
 }) {
   const { tenantId } = await params;
-  const tenant = await resolveTenant(tenantId);
+  const auth = await requireServerTenantAccess(tenantId);
+  if (!auth.allowed || !auth.tenant) {
+    return null;
+  }
+  const tenant = auth.tenant;
 
-  let recentDocuments: Document[] = [];
-  let stats: AggregateStats = {
+  const emptyStats: AggregateStats = {
     total_docs: '0',
     ready_docs: '0',
     processing_docs: '0',
@@ -63,33 +62,31 @@ export default async function TenantOverviewPage({
     total_bytes: '0',
   };
 
-  if (tenant) {
-    const data = await withTenantContext(tenant.id, async (client) => {
-      const [recentRes, aggRes] = await Promise.all([
-        client.query<Document>(
-          'SELECT * FROM documents ORDER BY created_at DESC LIMIT 6'
-        ),
-        client.query<AggregateStats>(
-          `SELECT
-             COUNT(*)::text AS total_docs,
-             COUNT(*) FILTER (WHERE status IN ('READY', 'COMPLETED'))::text AS ready_docs,
-             COUNT(*) FILTER (WHERE status IN ('PROCESSING', 'QUEUED'))::text AS processing_docs,
-             COUNT(*) FILTER (WHERE status = 'FAILED')::text AS failed_docs,
-             COALESCE(SUM(total_chunks), 0)::text AS total_chunks,
-             COALESCE(SUM(total_tokens), 0)::text AS total_tokens,
-             COALESCE(SUM(file_size), 0)::text AS total_bytes
-           FROM documents`
-        ),
-      ]);
-      return {
-        recent: recentRes.rows,
-        agg: aggRes.rows[0] || stats,
-      };
-    });
-    recentDocuments = data.recent;
-    stats = data.agg;
-  }
+  const data = await withTenantContext(tenant.id, async (client) => {
+    const [recentRes, aggRes] = await Promise.all([
+      client.query<Document>(
+        'SELECT * FROM documents ORDER BY created_at DESC LIMIT 6'
+      ),
+      client.query<AggregateStats>(
+        `SELECT
+           COUNT(*)::text AS total_docs,
+           COUNT(*) FILTER (WHERE status IN ('READY', 'COMPLETED'))::text AS ready_docs,
+           COUNT(*) FILTER (WHERE status IN ('PROCESSING', 'QUEUED'))::text AS processing_docs,
+           COUNT(*) FILTER (WHERE status = 'FAILED')::text AS failed_docs,
+           COALESCE(SUM(total_chunks), 0)::text AS total_chunks,
+           COALESCE(SUM(total_tokens), 0)::text AS total_tokens,
+           COALESCE(SUM(file_size), 0)::text AS total_bytes
+         FROM documents`
+      ),
+    ]);
+    return {
+      recent: recentRes.rows,
+      agg: aggRes.rows[0] || emptyStats,
+    };
+  });
 
+  const recentDocuments = data.recent;
+  const stats = data.agg;
   const totalDocs = Number(stats.total_docs);
   const readyDocs = Number(stats.ready_docs);
   const processingDocs = Number(stats.processing_docs);
@@ -98,23 +95,11 @@ export default async function TenantOverviewPage({
   const totalTokens = Number(stats.total_tokens);
   const totalBytes = Number(stats.total_bytes);
 
-  const redisStart = Date.now();
-  let redisStatus: { healthy: boolean; latencyMs: number; error?: string };
-  try {
-    const pong = await redis.ping();
-    redisStatus = { healthy: pong === 'PONG', latencyMs: Date.now() - redisStart };
-  } catch (err: unknown) {
-    redisStatus = {
-      healthy: false,
-      latencyMs: Date.now() - redisStart,
-      error: err instanceof Error ? err.message : 'Disconnected',
-    };
-  }
-
-  const [dbHealth, storageHealth, telemetry] = await Promise.all([
+  const [dbHealth, redisStatus, storageHealth, telemetry] = await Promise.all([
     getDbHealth(),
+    getRedisHealth(),
     getStorageHealth(),
-    tenant ? getTenantTelemetry(tenant.id) : getTenantTelemetry(tenantId),
+    getTenantTelemetry(tenant.id),
   ]);
 
   const aiConfig = getAiConfig();
@@ -122,7 +107,6 @@ export default async function TenantOverviewPage({
 
   return (
     <div className="space-y-8">
-      {/* Tenant Workspace Banner */}
       <div className="relative rounded-2xl border border-white/10 bg-gradient-to-r from-blue-950/40 via-zinc-900/60 to-zinc-900/40 p-6 md:p-8 backdrop-blur-xl overflow-hidden shadow-xl">
         <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-gradient-to-l from-blue-500/10 to-transparent pointer-events-none" />
 
@@ -130,7 +114,7 @@ export default async function TenantOverviewPage({
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="neon" className="font-mono text-xs">
-                {(tenant?.plan || 'enterprise').toUpperCase()} TIER
+                {tenant.plan.toUpperCase()} TIER
               </Badge>
               <Badge variant={dbHealth.rlsEnforced ? 'success' : 'destructive'} className="text-xs">
                 <ShieldCheck className="h-3 w-3 mr-1" />
@@ -141,7 +125,7 @@ export default async function TenantOverviewPage({
               </Badge>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              {tenant ? tenant.name : `Unknown Tenant (${tenantId})`}
+              {tenant.name}
             </h1>
             <p className="text-sm text-zinc-400 max-w-2xl">
               Multi-tenant RAG workspace powered by PostgreSQL pgvector (1,536-dim HNSW + FTS hybrid search), Redis semantic caching, and {aiConfig.provider.toUpperCase()} ({aiConfig.llmModel}).
@@ -165,7 +149,6 @@ export default async function TenantOverviewPage({
         </div>
       </div>
 
-      {/* Real KPI Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           title="Documents (Ready / Total)"
@@ -216,7 +199,6 @@ export default async function TenantOverviewPage({
         />
       </div>
 
-      {/* Live Infrastructure Connectivity */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="p-4 bg-zinc-900/60 border-white/10 space-y-1.5">
           <div className="flex items-center justify-between text-xs">
@@ -295,7 +277,6 @@ export default async function TenantOverviewPage({
         </Card>
       </div>
 
-      {/* Measured Latency Distribution */}
       <LatencyChart
         avgCachedMs={telemetry.avgWarmLatencyMs}
         avgUncachedMs={telemetry.avgColdLatencyMs}
@@ -307,7 +288,6 @@ export default async function TenantOverviewPage({
         llmModel={aiConfig.llmModel}
       />
 
-      {/* Recent Knowledge Ingestion */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
