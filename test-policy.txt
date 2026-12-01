@@ -1,0 +1,4 @@
+Acme Global Logistics Delivery SLA & Freight Policy 2026:
+1. Standard cross-border shipping SLA is 48 to 72 hours for express air freight.
+2. Cold chain pharmaceuticals must strictly maintain temperature between +2C and +8C.
+3. High-value cargo mandates IoT sensor tracking with telemetry updates every 60 seconds.
